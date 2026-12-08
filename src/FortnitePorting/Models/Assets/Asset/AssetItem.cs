@@ -37,6 +37,9 @@ public class AssetItem : Base.BaseAssetItem
     public UFortItemSeriesDefinition? Series { get; set; }
     public string? SetName { get; set; }
 
+    public override bool ShowSeries => !string.IsNullOrWhiteSpace(SeriesName);
+    public override string SeriesName => Series?.DisplayName.Text?.ToLower().TitleCase() ?? string.Empty;
+
     public const int INVALID_SEASON = int.MaxValue;
 
     private static SKColor InnerBackgroundColor = SKColor.Parse("#2bb5f3");
@@ -85,19 +88,49 @@ public class AssetItem : Base.BaseAssetItem
 
     public async Task LoadBitmapAsync()
     {
+        if (IconDisplayImage is not null) return;
+
         var iconPath = CreationData.LowResIconPath ?? CreationData.HighResIconPath;
-        if (iconPath is null) return;
+        var iconAssetPath = CreationData.IconAssetPath;
+        if (iconPath is null && iconAssetPath is null) return;
 
-        IconDisplayImage = await TryLoadIconBitmapAsync(iconPath);
-
-        if (IconDisplayImage is null)
+        var iconLoadSemaphore = AssetLoading.IconLoadSemaphore;
+        await iconLoadSemaphore.WaitAsync();
+        try
         {
-            var placeholderPath = AssetLoading.Get(CreationData.ExportType).PlaceholderIconPath;
-            if (!string.Equals(iconPath, placeholderPath, StringComparison.OrdinalIgnoreCase))
-                IconDisplayImage = await TryLoadIconBitmapAsync(placeholderPath);
-        }
+            if (IconDisplayImage is not null) return;
 
-        BackgroundImage = CreateBackgroundImage();
+            IconDisplayImage = iconAssetPath is not null
+                ? TryLoadAssetBitmap(iconAssetPath)
+                : await TryLoadIconBitmapAsync(iconPath!);
+
+            if (IconDisplayImage is null)
+            {
+                var placeholderPath = AssetLoading.Get(CreationData.ExportType).PlaceholderIconPath;
+                if (!string.Equals(iconPath, placeholderPath, StringComparison.OrdinalIgnoreCase))
+                    IconDisplayImage = await TryLoadIconBitmapAsync(placeholderPath);
+            }
+
+            BackgroundImage = CreateBackgroundImage();
+        }
+        finally
+        {
+            iconLoadSemaphore.Release();
+        }
+    }
+
+    private static WriteableBitmap? TryLoadAssetBitmap(string iconAssetPath)
+    {
+        try
+        {
+            using var stream = Avalonia.Platform.AssetLoader.Open(new Uri(iconAssetPath));
+            using var iconBitmap = SKBitmap.Decode(stream);
+            return iconBitmap?.ToWriteableBitmap();
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static async Task<WriteableBitmap?> TryLoadIconBitmapAsync(string iconPath)
@@ -176,6 +209,17 @@ public class AssetItem : Base.BaseAssetItem
     
     public override async Task SaveIcon()
     {
+        if (CreationData.IconAssetPath is { } iconAssetPath)
+        {
+            if (await App.SaveFileDialog(suggestedFileName: CreationData.DisplayName, Globals.PNGFileType) is not { } assetSavePath)
+                return;
+
+            await using var iconStream = Avalonia.Platform.AssetLoader.Open(new Uri(iconAssetPath));
+            await using var fileStream = File.Create(assetSavePath);
+            await iconStream.CopyToAsync(fileStream);
+            return;
+        }
+
         var iconPath = CreationData.HighResIconPath ?? CreationData.LowResIconPath;
         if (iconPath is null || await UEParse.Provider!.SafeLoadPackageObjectAsync<UTexture2D>(iconPath) is not { } texture)
         {

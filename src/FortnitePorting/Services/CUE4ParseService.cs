@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -10,7 +12,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using CUE4Parse_Conversion.Textures;
-using CUE4Parse_Conversion.Textures.BC;
 using CUE4Parse.Compression;
 using CUE4Parse.Encryption.Aes;
 using CUE4Parse.MappingsProvider;
@@ -299,14 +300,6 @@ public partial class CUE4ParseService : ObservableObject, IService, IResettable
         }
     }
     
-    [LoadingStage("Loading Detex", stage: 3, weight: 1)]
-    private async Task InitializeDetex()
-    {
-        var detexPath = Path.Combine(App.DataFolder.FullName, DetexHelper.DLL_NAME);
-        if (!File.Exists(detexPath)) await DetexHelper.LoadDllAsync(detexPath);
-        DetexHelper.Initialize(detexPath);
-    }
-    
     [LoadingStage("Initializing Provider", stage: 4, weight: 10)]
     private async Task InitializeProvider()
     {
@@ -319,32 +312,29 @@ public partial class CUE4ParseService : ObservableObject, IService, IResettable
         {
             case EFortniteVersion.LatestOnDemand:
             {
-                var manifestInfo = await Api.EpicGames.GetManifestInfoAsync();
-                if (manifestInfo is null) break;
-
                 var options = new ManifestParseOptions
                 {
                     ChunkBaseUrl = "https://egdownload.fastly-edge.com/Builds/Fortnite/CloudDir/",
                     ChunkCacheDirectory = CacheFolder.FullName,
                     ManifestCacheDirectory = CacheFolder.FullName,
                     Decompressor = Compression.Decompressor,
-                    CacheChunksAsIs = true
+                    CacheChunksAsIs = true,
+                    Client = CreateManifestClient()
                 };
-                
-                var (manifest, element) = await manifestInfo.DownloadAndParseAsync(options);
-                LiveManifest = manifest;
-                await Provider.RegisterFiles(manifest);
-                
-                var manifests = await Api.Dilly.Manifests();
-                if (manifests.FirstOrDefault(x => x.AppName == "Fortnite_Studio")?.DownloadUrl is { } studioDownloadUrl
-                    && await Api.DownloadFileAsync(studioDownloadUrl, CacheFolder) is { } studioManifestFile)
-                {
-                    var studioManifestBytes = await File.ReadAllBytesAsync(studioManifestFile.FullName);
-                    var studioManifest = FBuildPatchAppManifest.Deserialize(studioManifestBytes, options);
-                    await Provider.RegisterFiles(studioManifest);
-                }
 
-                
+                var manifests = await Api.FortnitePorting.Manifests();
+                if (manifests is null) break;
+
+                if (manifests.Live is { Url: { } liveUrl })
+                    LiveManifest = await DownloadAndRegisterManifestAsync(liveUrl, options);
+                else
+                    Log.Warning("Live manifest is unavailable");
+
+                if (manifests.Studio is { Url: { } studioUrl })
+                    await DownloadAndRegisterManifestAsync(studioUrl, options);
+                else
+                    Log.Warning("Studio manifest is unavailable");
+
                 break;
             }
             default:
@@ -353,6 +343,40 @@ public partial class CUE4ParseService : ObservableObject, IService, IResettable
                 break;
             }
         }
+    }
+
+    private async Task<FBuildPatchAppManifest?> DownloadAndRegisterManifestAsync(string url, ManifestParseOptions options)
+    {
+        var destination = Path.Combine(CacheFolder.FullName, url.SubstringBefore('?').SubstringAfterLast('/'));
+
+        var manifestFile = new FileInfo(destination);
+        if (manifestFile is { Exists: true, Length: > 0 })
+            manifestFile.LastWriteTime = DateTime.Now;
+        else if (await Api.DownloadFileAsync(url, destination) is null)
+            return null;
+
+        var manifest = FBuildPatchAppManifest.Deserialize(await File.ReadAllBytesAsync(destination), options);
+        await Provider.RegisterFiles(manifest);
+        return manifest;
+    }
+
+    private static HttpClient CreateManifestClient()
+    {
+        return new HttpClient(new SocketsHttpHandler
+        {
+            UseCookies = false,
+            UseProxy = false,
+            AutomaticDecompression = DecompressionMethods.None,
+            MaxConnectionsPerServer = 256,
+            EnableMultipleHttp2Connections = true,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2)
+        })
+        {
+            DefaultRequestVersion = HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+            Timeout = TimeSpan.FromSeconds(AppSettings.Developer.RequestTimeoutSeconds)
+        };
     }
 
     [LoadingStage("Loading Texture Streaming", stage: 5, weight: 5)]

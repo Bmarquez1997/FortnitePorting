@@ -122,28 +122,33 @@ public partial class ExportContext
                     var masterSkeletalMesh = masterSkeletalMeshes
                         .Select(index => index.LoadOrDefault<USkeletalMesh>())
                         .FirstOrDefault(mesh => mesh is not null);
+                    
+                    masterSkeletalMesh ??= Meta.Provider.Provider.SafeLoadPackageObject<USkeletalMesh>("/FortniteGame/Content/Characters/Player/Male/Medium/Base/SK_M_MALE_Base_Skeleton");
 
-                    if (masterSkeletalMesh is not null)
+                    if (masterSkeletalMesh is null) break;
+
+                    var meta = new ExportMasterSkeletonMeta
                     {
-                        var meta = new ExportMasterSkeletonMeta
-                        {
-                            MasterSkeletalMesh = Mesh(masterSkeletalMesh)
-                        };
-                        exportPart.Meta = meta;
-                        break;
-                    }
+                        MasterSkeletalMesh = Mesh(masterSkeletalMesh, includeDisabledMeshSections: true)
+                    };
 
-                    if (additionalData.TryGetValue(out UAnimBlueprintGeneratedClass animBlueprintPet, "AnimClass")
-                        && animBlueprintPet.ClassDefaultObject != null
-                        && animBlueprintPet.ClassDefaultObject.TryLoad(out var animBlueprintPetData)
-                        && animBlueprintPetData.TryGetValue(out FStructFallback poseAssetNode, "AnimGraphNode_PoseBlendNode"))
-                    {
-                        var metaPet = new ExportHeadMeta();
-                        metaPet.PoseAsset = Export(poseAssetNode.Get<UPoseAsset>("PoseAsset"));
-                        exportPart.Meta = metaPet;
-                    }
+                    if (meta.MasterSkeletalMesh is null)
+                        Log.Warning("Failed to convert master skeletal mesh {Path} for {Name}", masterSkeletalMesh.GetPathName(), part.Name);
 
+                    exportPart.Meta = meta;
                     break;
+                    
+                    
+                    // TODO: Companion PoseAsset handling
+                    // if (additionalData.TryGetValue(out UAnimBlueprintGeneratedClass animBlueprintPet, "AnimClass")
+                    //     && animBlueprintPet.ClassDefaultObject != null
+                    //     && animBlueprintPet.ClassDefaultObject.TryLoad(out var animBlueprintPetData)
+                    //     && animBlueprintPetData.TryGetValue(out FStructFallback poseAssetNode, "AnimGraphNode_PoseBlendNode"))
+                    // {
+                    //     var metaPet = new ExportHeadMeta();
+                    //     metaPet.PoseAsset = Export(poseAssetNode.Get<UPoseAsset>("PoseAsset"));
+                    //     exportPart.Meta = metaPet;
+                    // }
                 }
             }
         }
