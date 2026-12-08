@@ -212,7 +212,7 @@ public class MutableExport : BaseExport
 
             Directory.CreateDirectory(Path.GetDirectoryName(directory)!);
             using var fileStream = File.OpenWrite($"{directory}.png");
-            fileStream.Write(bitmap.Encode(ETextureFormat.Png, false, out _));
+            fileStream.Write(bitmap.Encode(Context.Meta.Settings.CreateExportOptions(), out _));
         }
         catch (Exception e)
         {
