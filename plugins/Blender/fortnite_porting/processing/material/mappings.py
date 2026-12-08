@@ -1547,22 +1547,32 @@ class EyelashMappings(MappingCollection):
 
     textures=(
         SlotMapping("EyelashMask"),
+        SlotMapping("Eyelashes - Mask", "EyelashMask"),
     )
 
     scalars=(
         SlotMapping("EyelashMetallic"),
+        SlotMapping("Eyelashes - Metallic", "EyelashMetallic"),
         SlotMapping("EyelashRoughness"),
+        SlotMapping("Eyelashes - Roughness", "EyelashRoughness"),
         SlotMapping("EyelashSpec"),
+        SlotMapping("Eyelashes - Specular", "EyelashSpec"),
     )
 
     colors=(
         SlotMapping("EyelashColor"),
+        SlotMapping("Eyelashes - Color", "EyelashColor"),
         SlotMapping("EyelashVertexColorMaskChannel"),
+        SlotMapping("Eyelashes - Vertex Masking Channel", "EyelashVertexColorMaskChannel"),
     )
 
     switches=(
         SlotMapping("Use Eyelashes"),
         SlotMapping("UseEyelashes", "Use Eyelashes"),
+    )
+    
+    component_masks =(
+        SlotMapping("Eyelashes - Vertex Masking Channel", "EyelashVertexColorMaskChannel"),
     )
 
 
